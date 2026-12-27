@@ -1450,6 +1450,17 @@ static void test_conversation_cache(const TempDir& tmp) {
             CHECK_TRUE(st.cached_tokens < 1024, "The incoming copy must count against the budget while parking B");
         }
 
+        // A max-token request may legally end early on EOS. Compare the identical
+        // cold sequence with caching disabled, rather than assuming eight tokens.
+        std::vector<int32_t> cold_a;
+        {
+            opt.conversation_cache_mib = 0;
+            GlimmerEngine ref(opt);
+            (void)ref.generate(a, 8, greedy, true, st);
+            (void)ref.generate(b, 8, greedy, true, st);
+            cold_a = ref.generate(a2, 8, greedy, true, st);
+            CHECK_TRUE(st.cached_tokens < 1024 && !cold_a.empty(), "Uncached reference must answer");
+        }
         opt.conversation_cache_mib = 1;     // too small for either: everything is read again, nothing breaks
         {
             GlimmerEngine eng(opt);
@@ -1457,7 +1468,7 @@ static void test_conversation_cache(const TempDir& tmp) {
             (void)eng.generate(b, 8, greedy, true, st);
             const auto got_a = eng.generate(a2, 8, greedy, true, st);
             CHECK_TRUE(st.cached_tokens < 1024, "A conversation over the budget must not be parked");
-            CHECK_EQ(static_cast<int>(got_a.size()), 8, "A conversation over the budget must still be answered");
+            CHECK_TRUE(got_a == cold_a, "An over-budget conversation must match uncached generation");
         }
     }
     std::printf("[PASS] test_conversation_cache\n");
